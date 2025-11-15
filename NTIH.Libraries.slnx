@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="NTIH.Database/NTIH.Database.csproj" />
+  <Project Path="NTIH.Modeling/NTIH.Modeling.csproj" />
+  <Project Path="NTIH.ViewModeling/NTIH.ViewModeling.csproj" />
+</Solution>
