@@ -1,11 +1,12 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 
 namespace NTIH.Modeling
 {
-    public abstract class Model
+    public abstract class Model : INotifyPropertyChanged
     {
         public Model()
         {
@@ -17,6 +18,8 @@ namespace NTIH.Modeling
         private readonly Dictionary<string, object> _properties = new Dictionary<string, object>();
         private readonly Dictionary<string, object> _modifiedProperties = new Dictionary<string, object>();
 
+        public event PropertyChangedEventHandler PropertyChanged;
+
         public T Get<T>([System.Runtime.CompilerServices.CallerMemberName] string propertyName = null)
         {
             if (TryGetModifiedPropertyValue<T>(propertyName, out var modifiedValue)) return modifiedValue;
@@ -26,20 +29,7 @@ namespace NTIH.Modeling
 
         public List<T> GetList<T>([System.Runtime.CompilerServices.CallerMemberName] string propertyName = null)
         {
-            return GetCollectionCore<List<T>>(propertyName);
-        }
-
-        protected T GetCollectionCore<T>([System.Runtime.CompilerServices.CallerMemberName] string propertyName = null) where T : ICollection
-        {
-            var propertyValue = Get<T>(propertyName);
-
-            if (propertyValue == null)
-            {
-                propertyValue = (T)Activator.CreateInstance(typeof(T));
-                Set(propertyValue, propertyName);
-            }
-
-            return propertyValue;
+            return GetCollection<List<T>>(propertyName);
         }
 
         public void Set<T>(T value, [System.Runtime.CompilerServices.CallerMemberName] string propertyName = null)
@@ -64,6 +54,24 @@ namespace NTIH.Modeling
             return _modifiedProperties.Keys.ToArray();
         }
 
+        protected T GetCollection<T>([System.Runtime.CompilerServices.CallerMemberName] string propertyName = null) where T : ICollection
+        {
+            var propertyValue = Get<T>(propertyName);
+
+            if (propertyValue == null)
+            {
+                propertyValue = Activator.CreateInstance<T>();
+                Set(propertyValue, propertyName);
+            }
+
+            return propertyValue;
+        }
+
+        protected virtual void OnPropertyChanged(string propertyName)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        }
+
         private T GetPropertyValue<T>(string propertyName)
         {
             if (_properties.TryGetValue(propertyName, out var value)) return (T)value;
@@ -86,6 +94,7 @@ namespace NTIH.Modeling
         private void SetCore(object value, [System.Runtime.CompilerServices.CallerMemberName] string propertyName = null)
         {
             _modifiedProperties[propertyName] = value;
+            OnPropertyChanged(propertyName);
         }
     }
 }

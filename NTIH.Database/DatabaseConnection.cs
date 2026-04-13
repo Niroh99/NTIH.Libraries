@@ -22,15 +22,9 @@ namespace NTIH.Database
 
         public SqliteConnection SqlConnection { get; }
 
-        private SqliteTransaction _sqlTransaction;
-
         public DatabaseConnection(string connectionString)
         {
             SqlConnection = new SqliteConnection(connectionString);
-
-            SqlConnection.Open();
-
-            _sqlTransaction = SqlConnection.BeginTransaction();
         }
 
         public static void RegisterDatabaseModelType<T>() where T : DatabaseModel
@@ -175,7 +169,7 @@ namespace NTIH.Database
             return true;
         }
 
-        private static string GetDatabaseTypeName(DatabaseColumnField field)
+        private static string GetDatabaseTypeDescription(DatabaseColumnField field)
         {
             if (field.IsJson) return "TEXT";
 
@@ -259,7 +253,7 @@ namespace NTIH.Database
                     queryStringBuilder.Append('[')
                         .Append(columnFieldMetadata.ColumnName)
                         .Append("] ")
-                        .Append(GetDatabaseTypeName(columnFieldMetadata));
+                        .Append(GetDatabaseTypeDescription(columnFieldMetadata));
 
                     if (columnFieldMetadata is PrimaryKeyField primaryKeyField)
                     {
@@ -346,13 +340,6 @@ namespace NTIH.Database
             return new DeleteQuery<T>(instance, this);
         }
 
-        public async Task CommitTransactionAsync()
-        {
-            await _sqlTransaction.CommitAsync();
-
-            _sqlTransaction = SqlConnection.BeginTransaction();
-        }
-
         public virtual async Task OnInserted(DatabaseTableModel model)
         {
             await Task.CompletedTask;
@@ -390,15 +377,21 @@ namespace NTIH.Database
 
         private bool _isDisposed = false;
 
+        protected virtual void OnDispose()
+        {
+            
+        }
+
         public void Dispose()
         {
             if (_isDisposed) return;
 
             _isDisposed = true;
 
-            _sqlTransaction.Commit();
+            OnDispose();
 
-            SqlConnection.Close();
+            if (SqlConnection.State == System.Data.ConnectionState.Open) SqlConnection.Close();
+
             SqlConnection.Dispose();
 
             GC.SuppressFinalize(this);
@@ -762,7 +755,6 @@ namespace NTIH.Database
 
         public ISelectSingle<T> LeftJoin(DatabaseNavigationField databaseNavigationField)
         {
-            ArgumentNullException.ThrowIfNull(nameof(databaseNavigationField));
 
             return LeftJoin(databaseNavigationField.Name);
         }
@@ -857,8 +849,6 @@ namespace NTIH.Database
 
         public ISelectMany<T> LeftJoin(DatabaseNavigationField databaseNavigationField)
         {
-            ArgumentNullException.ThrowIfNull(nameof(databaseNavigationField));
-
             return LeftJoin(databaseNavigationField.Name);
         }
 
@@ -874,26 +864,25 @@ namespace NTIH.Database
 
         public async Task<List<T>> ExecuteAsync()
         {
-            CreateQueryData(out var modelType, out var command);
+            var command = CreateQueryCommand();
 
-            return await ReadMany(modelType, command);
+            return await ReadMany(typeof(T), command);
         }
 
         async Task<List<DatabaseTableModel>> IResultsQuery.ExecuteAsync() => [.. await ExecuteAsync()];
 
         public async IAsyncEnumerable<T> QueryAsync()
         {
-            CreateQueryData(out var modelType, out var command);
+            var command = CreateQueryCommand();
 
-            await foreach (var instance in QueryMany(modelType, command)) yield return instance;
+            await foreach (var instance in QueryMany(typeof(T), command)) yield return instance;
         }
 
         IAsyncEnumerable<DatabaseTableModel> IResultsQuery.QueryAsync() => QueryAsync();
 
-        private void CreateQueryData(out Type modelType, out SqliteCommand command)
+        private SqliteCommand CreateQueryCommand()
         {
-            modelType = typeof(T);
-            command = SqlConnection.CreateCommand();
+            var command = SqlConnection.CreateCommand();
 
             var commandStringBuilder = BuildSelect();
 
@@ -906,6 +895,8 @@ namespace NTIH.Database
             }
 
             command.CommandText = commandStringBuilder.ToString();
+
+            return command;
         }
     }
 
@@ -1037,13 +1028,27 @@ namespace NTIH.Database
 
     internal sealed class UpdateQuery<T>(T instance, DatabaseConnection databaseConnection) : ModifingQuery<T>(databaseConnection) where T : DatabaseTableModel
     {
+        private void PropagateModifiedProperties(T updatingInstance)
+        {
+            foreach (var jsonProperty in ModelMetadata.Fields.OfType<DatabaseColumnField>().Where(field => field.IsJson))
+            {
+                var jsonPropertyInstance = instance.Get<Model>(jsonProperty.Name);
+
+                if (jsonPropertyInstance.GetModifiedProperties().Length > 0)
+                    updatingInstance.Set(jsonPropertyInstance, jsonProperty.Name);
+            }
+        }
+
         public async override Task ExecuteAsync()
         {
             instance.OnUpdating();
 
+            PropagateModifiedProperties(instance);
+
             var modfiedProperies = instance.GetModifiedProperties();
 
-            if (modfiedProperies.Length == 0) return;
+            if (modfiedProperies.Length == 0)
+                return;
 
             await CheckUniqueFieldViolationAndThrow(instance, modfiedProperies);
 

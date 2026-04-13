@@ -2,4 +2,5 @@
   <Project Path="NTIH.Database/NTIH.Database.csproj" />
   <Project Path="NTIH.Modeling/NTIH.Modeling.csproj" />
   <Project Path="NTIH.ViewModeling/NTIH.ViewModeling.csproj" />
+  <Project Path="NTIH.WPF/NTIH.WPF.csproj" Id="5d19419c-90a6-425d-8d77-05081c5307a2" />
 </Solution>
