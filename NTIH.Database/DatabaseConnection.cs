@@ -20,11 +20,13 @@ namespace NTIH.Database
 
         internal static Dictionary<Type, DatabaseModelMetadata> ModelMetadatas { get; } = [];
 
-        public SqliteConnection SqlConnection { get; }
+        public string ConnectionString { get; }
+
+        public SqliteConnection SqlConnection { get; private set; }
 
         public DatabaseConnection(string connectionString)
         {
-            SqlConnection = new SqliteConnection(connectionString);
+            ConnectionString = connectionString;
         }
 
         public static void RegisterDatabaseModelType<T>() where T : DatabaseModel
@@ -175,17 +177,21 @@ namespace NTIH.Database
 
             var propertyType = field.PropertyInfo.PropertyType;
 
-            var appendNotNull = !UnboxIfNullable(ref propertyType);
-
             string typeName;
+            var appendNotNull = false;
 
-            if (propertyType == typeof(int)) typeName = "INTEGER";
-            else if (propertyType == typeof(string)) typeName = "TEXT";
-            else if (propertyType == typeof(bool)) typeName = "BOOLEAN";
-            else if (propertyType == typeof(DateTime)) typeName = "DATETIME";
-            else if (propertyType == typeof(decimal)) typeName = "REAL";
-            else if (propertyType.IsEnum) typeName = "TEXT";
-            else throw new NotSupportedException($"Unsupported field type: {propertyType.Name}");
+            if (propertyType == typeof(string)) typeName = "TEXT";
+            else
+            {
+                appendNotNull = !UnboxIfNullable(ref propertyType);
+
+                if (propertyType == typeof(int)) typeName = "INTEGER";
+                else if (propertyType == typeof(bool)) typeName = "BOOLEAN";
+                else if (propertyType == typeof(DateTime)) typeName = "DATETIME";
+                else if (propertyType == typeof(decimal)) typeName = "REAL";
+                else if (propertyType.IsEnum) typeName = "TEXT";
+                else throw new NotSupportedException($"Unsupported field type: {propertyType.Name}");
+            }
 
             if (appendNotNull) typeName += " NOT NULL";
 
@@ -301,8 +307,36 @@ namespace NTIH.Database
             return modelMetadata?.Fields.OfType<PrimaryKeyField>().FirstOrDefault();
         }
 
+        public void EnsureDatabaseConnection()
+        {
+            if (SqlConnection != null)
+                return;
+
+            SqlConnection = new SqliteConnection(ConnectionString);
+        }
+
+        public void InvalidateConnection()
+        {
+            if (SqlConnection != null)
+            {
+                if (SqlConnection.State == System.Data.ConnectionState.Open) throw new InvalidOperationException("Cannot invalidate an open connection.");
+                SqlConnection.Close();
+                SqlConnection.Dispose();
+                SqlConnection = null;
+            }
+        }
+
+        public ConnectionScope CreateConnectionScope()
+        {
+            EnsureDatabaseConnection();
+
+            return new ConnectionScope(this);
+        }
+
         public async Task CreateDatabaseStructure()
         {
+            EnsureDatabaseConnection();
+
             var sqlCommand = SqlConnection.CreateCommand();
 
             sqlCommand.CommandText = GenerateDatabaseStructureQuery();
@@ -390,9 +424,9 @@ namespace NTIH.Database
 
             OnDispose();
 
-            if (SqlConnection.State == System.Data.ConnectionState.Open) SqlConnection.Close();
+            if (SqlConnection?.State == System.Data.ConnectionState.Open) SqlConnection.Close();
 
-            SqlConnection.Dispose();
+            SqlConnection?.Dispose();
 
             GC.SuppressFinalize(this);
         }
@@ -420,7 +454,14 @@ namespace NTIH.Database
 
     internal abstract class Query<T>(DatabaseConnection databaseConnection) where T : DatabaseTableModel
     {
-        public SqliteConnection SqlConnection { get => DatabaseConnection.SqlConnection; }
+        public SqliteConnection SqlConnection
+        {
+            get
+            {
+                DatabaseConnection.EnsureDatabaseConnection();
+                return DatabaseConnection.SqlConnection;
+            }
+        }
 
         protected DatabaseConnection DatabaseConnection { get; } = databaseConnection;
 

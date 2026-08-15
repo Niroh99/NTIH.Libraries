@@ -185,9 +185,9 @@ namespace NTIH.Database
 
             ILogicalOperator<TQuery> IStatement<TQuery>.Or() => Or();
 
-            public ILogicalOperator<T, TQuery> And() => SetNextElement(new And<T, TQuery>(query));
+            public ILogicalOperator<T, TQuery> And() => SetNextElement(new And<T, TQuery>(Query));
 
-            public ILogicalOperator<T, TQuery> Or() => SetNextElement(new Or<T, TQuery>(query));
+            public ILogicalOperator<T, TQuery> Or() => SetNextElement(new Or<T, TQuery>(Query));
         }
 
         private sealed class Brackets<T, TQuery> : Statement<T, TQuery>, IStatement<T, TQuery> where T : DatabaseTableModel where TQuery : IQueryInfo
